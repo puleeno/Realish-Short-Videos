@@ -1,5 +1,5 @@
-use iced::widget::{button, container};
-use iced::{Color, Theme, border::Radius};
+use iced::widget::{button, container, svg};
+use iced::{Color, Length, Theme, border::Radius};
 
 // ─── Color palette (dark video-editor theme) ───────────────────────────────
 pub const BG: Color          = Color::from_rgb(0.133, 0.141, 0.161); // #222439 deep slate
@@ -224,6 +224,14 @@ pub fn btn_run(_theme: &Theme, status: button::Status) -> button::Style {
         border: iced::Border { color: GREEN, width: 0.0, radius: Radius::new(5.0) },
         ..Default::default()
     }
+}
+
+// ─── SVG Icon helper ───────────────────────────────────────────────────────
+pub fn svg_icon(bytes: &'static [u8], size: f32, color: Color) -> svg::Svg<'static> {
+    svg::Svg::new(svg::Handle::from_memory(bytes))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
 // ─── Back-compat aliases used by other modules ─────────────────────────────

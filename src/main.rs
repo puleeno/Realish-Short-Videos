@@ -234,7 +234,7 @@ fn view(app: &App) -> Element<'_, Message> {
 fn view_topbar(app: &App) -> Element<'_, Message> {
     let logo = container(
         row![
-            text("🎬").size(16),
+            ui::svg_icon(include_bytes!("../assets/icons/logo.svg"), 16.0, ui::TEAL),
             text("  Realish").size(14).color(ui::TEXT),
         ]
         .spacing(2)
@@ -279,20 +279,21 @@ fn view_topbar(app: &App) -> Element<'_, Message> {
 // ─── Narrow icon rail (tool icons, like Corel's left strip) ────────────────
 
 fn view_icon_rail(app: &App) -> Element<'_, Message> {
-    let icons: &[(&str, SidePanel)] = &[
-        ("🎬", SidePanel::Project),
-        ("✦",  SidePanel::Transitions),
-        ("T",  SidePanel::Titles),
-        ("⬡",  SidePanel::Graphics),
-        ("FX", SidePanel::Fx),
-        ("↗",  SidePanel::Motion),
+    let icons: &[(&[u8], SidePanel)] = &[
+        (include_bytes!("../assets/icons/project.svg"), SidePanel::Project),
+        (include_bytes!("../assets/icons/transitions.svg"), SidePanel::Transitions),
+        (include_bytes!("../assets/icons/titles.svg"), SidePanel::Titles),
+        (include_bytes!("../assets/icons/graphics.svg"), SidePanel::Graphics),
+        (include_bytes!("../assets/icons/fx.svg"), SidePanel::Fx),
+        (include_bytes!("../assets/icons/motion.svg"), SidePanel::Motion),
     ];
 
     let buttons = column(
-        icons.iter().map(|(icon, panel)| -> Element<Message> {
+        icons.iter().map(|(icon_bytes, panel)| -> Element<Message> {
             let active = app.side_panel == *panel;
+            let color = if active { ui::TEXT } else { ui::MUTED };
             button(
-                container(text(*icon).size(14).color(if active { ui::TEXT } else { ui::MUTED }))
+                container(ui::svg_icon(icon_bytes, 18.0, color))
                     .width(Length::Fixed(36.0))
                     .height(Length::Fixed(36.0))
                     .align_x(Alignment::Center)
@@ -335,7 +336,7 @@ fn view_left_pane(app: &App) -> Element<'_, Message> {
         .style(ui::style_ratio_badge),
         Space::with_height(Length::Fixed(8.0)),
         // placeholder icon + label
-        text("📱").size(32),
+        ui::svg_icon(include_bytes!("../assets/icons/phone-portrait.svg"), 32.0, ui::DIM),
         Space::with_height(Length::Fixed(6.0)),
         text("no clip selected").size(11).color(ui::DIM),
         Space::with_height(Length::Fill),
@@ -361,11 +362,11 @@ fn view_left_pane(app: &App) -> Element<'_, Message> {
     // ── playback controls ──
     let controls = row![
         Space::with_width(Length::Fixed(4.0)),
-        button(text("|◀").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
-        button(text("◀◀").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
-        button(text("▶").size(14)).padding([6,12]).style(ui::btn_play).on_press(Message::ScrubberMoved(0.0)),
-        button(text("▶▶").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
-        button(text("▶|").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        button(ui::svg_icon(include_bytes!("../assets/icons/skip-start.svg"), 14.0, ui::TEXT)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(ui::svg_icon(include_bytes!("../assets/icons/rewind.svg"), 14.0, ui::TEXT)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(ui::svg_icon(include_bytes!("../assets/icons/play.svg"), 14.0, ui::TEXT)).padding([6,12]).style(ui::btn_play).on_press(Message::ScrubberMoved(0.0)),
+        button(ui::svg_icon(include_bytes!("../assets/icons/fast-forward.svg"), 14.0, ui::TEXT)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        button(ui::svg_icon(include_bytes!("../assets/icons/skip-end.svg"), 14.0, ui::TEXT)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
         Space::with_width(Length::Fill),
         scrubber_text,
         Space::with_width(Length::Fixed(6.0)),
@@ -576,11 +577,11 @@ fn view_share_panel(app: &App) -> Element<'_, Message> {
 
 fn view_timeline(app: &App) -> Element<'_, Message> {
     let toolbar = row![
-        button(text("⟲").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
-        button(text("⟳").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(ui::svg_icon(include_bytes!("../assets/icons/undo.svg"), 14.0, ui::MUTED)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(ui::svg_icon(include_bytes!("../assets/icons/redo.svg"), 14.0, ui::MUTED)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
         Space::with_width(Length::Fixed(8.0)),
-        button(text("✂").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
-        button(text("⬛").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(ui::svg_icon(include_bytes!("../assets/icons/split.svg"), 14.0, ui::MUTED)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(ui::svg_icon(include_bytes!("../assets/icons/delete.svg"), 14.0, ui::MUTED)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
         Space::with_width(Length::Fill),
         text("00:00:00.00").size(11).color(ui::MUTED),
         Space::with_width(Length::Fixed(8.0)),
