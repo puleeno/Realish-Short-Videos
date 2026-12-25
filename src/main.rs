@@ -273,7 +273,12 @@ fn view_jobs(app: &App) -> Element<'_, Message> {
         let id = job.id.unwrap_or(0);
         col = col.push(
             row![
-                text(format!("#{} [{}]", id, job.status)).width(Length::FillPortion(2)),
+                text(format!("#{}", id)).width(Length::Fixed(40.0)).color(realish::ui::MUTED),
+                text(&job.status).width(Length::Fixed(90.0)).color(match job.status.as_str() {
+                    "done" => realish::ui::GREEN,
+                    "failed" => realish::ui::RED,
+                    _ => realish::ui::MUTED,
+                }),
                 text(format!("topic={} persona={}", job.topic_id, job.persona_key)).size(11),
                 button("Chạy").on_press(Message::RunJob(id)),
                 button("Xuất bản").on_press(Message::ListPubs(id)),
