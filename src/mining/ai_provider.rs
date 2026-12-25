@@ -102,19 +102,6 @@ impl AiProvider for HuggingFaceProvider {
     fn name(&self) -> &'static str { "huggingface" }
 }
 
-#[derive(Debug, Clone)]
-pub struct MockAiProvider;
-
-#[async_trait]
-impl AiProvider for MockAiProvider {
-    async fn generate(&self, _prompt: &str) -> Result<String, String> {
-        // Deterministic free fallback: no external API required.
-        Ok(r#"[{"vi_text":"Bớt nhảm nhí đi","en_natural":"Cut the crap","en_literal_or_school":"Stop talking nonsense","register_tag":"slang","naturalness_score":90},{"vi_text":"Đã bảo bạn rồi mà","en_natural":"I told you so","en_literal_or_school":"I have told you before","register_tag":"idiom","naturalness_score":88},{"vi_text":"Chocolate","en_natural":"Piece of cake","en_literal_or_school":"A piece of cake","register_tag":"idiom","naturalness_score":85},{"vi_text":"Không sao cả","en_natural":"No worries","en_literal_or_school":"It is nothing","register_tag":"casual","naturalness_score":82},{"vi_text":"Đón lấy tận nơi","en_natural":"Door to door","en_literal_or_school":"Pick up at the place","register_tag":"casual","naturalness_score":80}]"#.to_string())
-    }
-
-    fn name(&self) -> &'static str { "mock" }
-}
-
 pub struct AiManager {
     providers: HashMap<String, Box<dyn AiProvider>>,
     active: String,
@@ -123,16 +110,30 @@ pub struct AiManager {
 impl AiManager {
     pub fn new() -> Self {
         let mut providers: HashMap<String, Box<dyn AiProvider>> = HashMap::new();
-        providers.insert("mock".to_string(), Box::new(MockAiProvider));
-        if let Ok(base) = std::env::var("REALISH_OLLAMA_BASE") {
-            let model = std::env::var("REALISH_OLLAMA_MODEL").unwrap_or_else(|_| "llama3.2".into());
-            providers.insert("ollama".to_string(), Box::new(OllamaProvider::new(&base, &model)));
+        let ollama_base = std::env::var("REALISH_OLLAMA_BASE")
+            .unwrap_or_else(|_| "http://localhost:11434".into());
+        let ollama_model = std::env::var("REALISH_OLLAMA_MODEL")
+            .unwrap_or_else(|_| "llama3.2".into());
+        providers.insert("ollama".to_string(), Box::new(OllamaProvider::new(&ollama_base, &ollama_model)));
+        if let Ok(key) = std::env::var("REALISH_AI_API_KEY")
+            .or_else(|_| std::env::var("OPENROUTER_API_KEY"))
+            .or_else(|_| std::env::var("OPENAI_API_KEY"))
+        {
+            let base = std::env::var("REALISH_AI_BASE_URL")
+                .unwrap_or_else(|_| "https://openrouter.ai/api/v1".into());
+            let model = std::env::var("REALISH_REASONER_MODEL")
+                .unwrap_or_else(|_| "qwen2.5:14b".into());
+            providers.insert("openai_compatible".to_string(), Box::new(OpenAiCompatibleProvider::new(&base, Some(key), &model)));
         }
         if let Ok(model) = std::env::var("REALISH_HF_MODEL") {
             let token = std::env::var("REALISH_HF_TOKEN").ok();
             providers.insert("huggingface".to_string(), Box::new(HuggingFaceProvider::new(&model, token)));
         }
-        let active = providers.keys().next().cloned().unwrap_or_else(|| "mock".into());
+        let active = if providers.contains_key("openai_compatible") {
+            "openai_compatible".into()
+        } else {
+            "ollama".into()
+        };
         Self { providers, active }
     }
 

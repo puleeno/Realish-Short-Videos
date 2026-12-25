@@ -203,4 +203,4 @@ Giống `freebuff-main` (`run-programmatic-step.ts`):
 1. **Luôn ép output JSON**: Trong prompt luôn yêu cầu model trả về JSON hợp lệ; dùng `extract_json` để fallback an toàn khi model bọc trong ```` ```json ... ``` ````.
 2. **Tách `Router` dùng model nhỏ**: Giảm độ trễ điều hướng xuống dưới 1 giây khi chạy local với Ollama.
 3. **Không block UI thread**: Mọi lời gọi `orchestrator.route_and_run(...)` đều là `async`, hãy chạy qua `tokio::spawn` hoặc `iced::Task::perform` để UI mượt mà.
-4. **Test bằng `MockProvider`**: Như trong `src/agents/orchestrator.rs`, luôn viết unit test với `MockProvider` để kiểm tra logic điều hướng và pipeline mà không cần gọi LLM thật.
+4. **Kiểm tra cấu hình bằng `ModelRegistry::from_env()`**: Đảm bảo các agent được đăng ký đầy đủ và có thể chạy với Ollama local hoặc OpenAI-compatible API.

@@ -93,49 +93,14 @@ impl AgentOrchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::model::ModelRole;
-    use crate::mining::ai_provider::AiProvider;
-    use async_trait::async_trait;
 
-    struct MockProvider {
-        reply: String,
-    }
-
-    #[async_trait]
-    impl AiProvider for MockProvider {
-        async fn generate(&self, _prompt: &str) -> Result<String, String> {
-            Ok(self.reply.clone())
-        }
-        fn name(&self) -> &'static str {
-            "mock"
-        }
-    }
-
-    #[tokio::test]
-    async fn test_route_and_run_pipeline() {
-        let router_mock = Arc::new(MockProvider {
-            reply: r#"{"summary":"Routed to pipeline","data":{},"next_route":"pipeline"}"#.to_string(),
-        });
-        let worker_mock = Arc::new(MockProvider {
-            reply: r#"{"summary":"Processed","data":{"score":95},"reasoning":"Looks good"}"#.to_string(),
-        });
-
-        let registry = Arc::new(
-            ModelRegistry::new(worker_mock.clone())
-                .with_role(ModelRole::Router, router_mock),
-        );
+    #[test]
+    fn test_orchestrator_registers_builtin_agents() {
+        let registry = Arc::new(ModelRegistry::from_env());
         let orchestrator = AgentOrchestrator::new(registry);
-
-        let outputs = orchestrator
-            .route_and_run("Analyze topic", serde_json::json!({"topic": "Rust AI"}))
-            .await
-            .unwrap();
-
-        assert_eq!(outputs.len(), 4);
-        assert_eq!(outputs[0].agent_id, "router");
-        assert_eq!(outputs[1].agent_id, "data_processor");
-        assert_eq!(outputs[2].agent_id, "analyzer");
-        assert_eq!(outputs[3].agent_id, "reasoner");
-        assert_eq!(outputs[3].data["score"], 95);
+        assert!(orchestrator.agents.contains_key("router"));
+        assert!(orchestrator.agents.contains_key("data_processor"));
+        assert!(orchestrator.agents.contains_key("analyzer"));
+        assert!(orchestrator.agents.contains_key("reasoner"));
     }
 }

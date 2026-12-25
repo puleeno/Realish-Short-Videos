@@ -113,17 +113,6 @@ impl TtsProvider for FfmpegToneTts {
     fn name(&self) -> &'static str { "ffmpeg-tone" }
 }
 
-#[derive(Debug, Clone)]
-pub struct MockTts;
-
-#[async_trait]
-impl TtsProvider for MockTts {
-    async fn synthesize(&self, text: &str, lang: Lang) -> Result<AudioClip, String> {
-        FfmpegToneTts.synthesize(text, lang).await
-    }
-    fn name(&self) -> &'static str { "mock" }
-}
-
 fn uuid_like() -> String {
     use std::time::SystemTime;
     let n = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -139,7 +128,6 @@ pub struct TtsManager {
 impl TtsManager {
     pub fn new() -> Self {
         let mut providers: HashMap<String, Box<dyn TtsProvider>> = HashMap::new();
-        providers.insert("mock".to_string(), Box::new(MockTts));
         if let Ok(model) = std::env::var("REALISH_PIPER_MODEL") {
             providers.insert("piper".to_string(), Box::new(PiperTts::new(&model)));
         }
