@@ -1,319 +1,675 @@
-use realish::common::models::{PhrasePair, SocialPublication, Topic, VideoJob};
+use realish::common::models::{SocialPublication, Topic, VideoJob};
 use realish::db::Db;
-use realish::media::tts::{AudioMixer, Lang, TtsManager};
-use realish::media::render::VideoRenderer;
-use realish::mining::ai_provider::{AiManager, build_prompt};
-use realish::mining::miner::{guardrail, Miner};
-use realish::publisher::orchestrator::PublisherOrchestrator;
-use realish::selector::picker::Picker;
+use realish::mining::ai_provider::AiManager;
+use realish::mining::miner::Miner;
 use realish::worker::Worker;
 use realish::ui;
-use iced::widget::{button, column, container, pick_list, row, text, text_input, Space};
+use iced::Color;
+
+use iced::widget::{
+    button, column, container, horizontal_rule, row, scrollable, text,
+    text_input, pick_list, Space, vertical_rule,
+};
 use iced::{Alignment, Element, Length, Task, Theme};
 
 const DB_PATH: &str = "data/realish.db";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab { Dashboard, Mining, Jobs, Publish, Settings }
+// ─── Tabs ──────────────────────────────────────────────────────────────────
 
-impl Tab {
-    fn all() -> &'static [Tab] { &[Tab::Dashboard, Tab::Mining, Tab::Jobs, Tab::Publish, Tab::Settings] }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TopTab { Capture, Edit, Share }
+
+impl TopTab {
+    fn all() -> &'static [TopTab] { &[TopTab::Capture, TopTab::Edit, TopTab::Share] }
     fn label(self) -> &'static str {
-        match self { Tab::Dashboard=>"Tổng quan", Tab::Mining=>"Khai thác AI", Tab::Jobs=>"Công việc", Tab::Publish=>"Xuất bản", Tab::Settings=>"Cài đặt" }
+        match self { TopTab::Capture => "Capture", TopTab::Edit => "Edit", TopTab::Share => "Share" }
     }
 }
 
-#[derive(Debug, Clone)]
-enum Message {
-    InitDb, DbReady(String), DbError(String),
-    SeedTopics, Seeded(String),
-    Tab(Tab),
-    AiProvider(String), TtsProvider(String),
-    MineTopic(usize, usize), MiningDone(Result<String, String>),
-    NewJob(usize, usize), JobCreated(Result<i64, String>),
-    RunJob(i64), JobUpdate(String), JobFinished(Result<String, String>),
-    ListJobs, JobsLoaded(Result<Vec<VideoJob>, String>),
-    ListPubs(i64), PubsLoaded(Result<Vec<SocialPublication>, String>),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SidePanel { Project, Transitions, Titles, Graphics, Fx, Motion }
+
+impl SidePanel {
+    fn all() -> &'static [SidePanel] {
+        &[SidePanel::Project, SidePanel::Transitions, SidePanel::Titles,
+          SidePanel::Graphics, SidePanel::Fx, SidePanel::Motion]
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            SidePanel::Project     => "🎬",
+            SidePanel::Transitions => "✦",
+            SidePanel::Titles      => "T",
+            SidePanel::Graphics    => "⬡",
+            SidePanel::Fx         => "FX",
+            SidePanel::Motion      => "↗",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            SidePanel::Project     => "Project",
+            SidePanel::Transitions => "Transitions",
+            SidePanel::Titles      => "Titles",
+            SidePanel::Graphics    => "Graphics",
+            SidePanel::Fx         => "FX",
+            SidePanel::Motion      => "Motion",
+        }
+    }
 }
 
+// ─── Message ───────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+enum Message {
+    // db / data
+    InitDb,
+    DbReady(String),
+    DbError(String),
+    SeedTopics,
+    Seeded(String),
+    ListJobs,
+    JobsLoaded(Result<Vec<VideoJob>, String>),
+    RunJob(i64),
+    JobFinished(Result<String, String>),
+    MineTopic(usize, usize),
+    MiningDone(Result<String, String>),
+    // navigation
+    TopTab(TopTab),
+    SidePanel(SidePanel),
+    // settings
+    AiProvider(String),
+    TtsProvider(String),
+    // timeline
+    ScrubberMoved(f32),
+    // publish stub
+    ListPubs(i64),
+    PubsLoaded(Result<Vec<SocialPublication>, String>),
+}
+
+// ─── App state ─────────────────────────────────────────────────────────────
+
 struct App {
-    status: String,
-    tab: Tab,
+    status:         String,
+    top_tab:        TopTab,
+    side_panel:     SidePanel,
     db_initialized: bool,
-    ai_provider: String,
-    tts_provider: String,
-    topics: Vec<Topic>,
-    phrases: Vec<PhrasePair>,
-    mining_info: String,
-    jobs: Vec<VideoJob>,
-    job_message: String,
+    ai_provider:    String,
+    tts_provider:   String,
+    topics:         Vec<Topic>,
+    mining_info:    String,
+    jobs:           Vec<VideoJob>,
+    job_message:    String,
+    scrubber:       f32, // 0.0 – 1.0
 }
 
 impl Default for App {
     fn default() -> Self {
         Self {
-            status: "Chưa khởi tạo CSDL".into(),
-            tab: Tab::Dashboard,
+            status:         "Chưa khởi tạo CSDL".into(),
+            top_tab:        TopTab::Edit,
+            side_panel:     SidePanel::Project,
             db_initialized: false,
-            ai_provider: "mock".into(),
-            tts_provider: "ffmpeg-tone".into(),
-            topics: Vec::new(),
-            phrases: Vec::new(),
-            mining_info: String::new(),
-            jobs: Vec::new(),
-            job_message: String::new(),
+            ai_provider:    "mock".into(),
+            tts_provider:   "ffmpeg-tone".into(),
+            topics:         Vec::new(),
+            mining_info:    String::new(),
+            jobs:           Vec::new(),
+            job_message:    String::new(),
+            scrubber:       0.25,
         }
     }
 }
 
+// ─── Update ────────────────────────────────────────────────────────────────
+
 fn update(app: &mut App, message: Message) -> Task<Message> {
     match message {
         Message::InitDb => {
-            let db_path = DB_PATH.to_string();
+            let path = DB_PATH.to_string();
             Task::perform(async move {
-                let db = Db::open(&db_path)?;
+                let db = Db::open(&path)?;
                 db.seed_topics()?;
-                Ok::<_, String>(db_path)
-            }, |r| match r {
-                Ok(p) => Message::DbReady(p),
-                Err(e) => Message::DbError(e),
-            })
+                Ok::<_, String>(path)
+            }, |r| match r { Ok(p) => Message::DbReady(p), Err(e) => Message::DbError(e) })
         }
-        Message::DbReady(path) => {
+        Message::DbReady(p) => {
             app.db_initialized = true;
-            app.status = "CSDL đã khởi tạo".into();
+            app.status = "CSDL sẵn sàng".into();
             Task::none()
         }
         Message::DbError(e) => { app.status = format!("Lỗi CSDL: {}", e); Task::none() }
         Message::SeedTopics => {
-            let db_path = DB_PATH.to_string();
+            let path = DB_PATH.to_string();
             Task::perform(async move {
-                let db = Db::open(&db_path)?;
+                let db = Db::open(&path)?;
                 let n = db.seed_topics()?;
                 Ok::<_, String>(format!("Đã seed {} topic", n))
-            }, |r| match r { Ok(s)=>Message::Seeded(s), Err(e)=>Message::DbError(e) })
+            }, |r| match r { Ok(s) => Message::Seeded(s), Err(e) => Message::DbError(e) })
         }
         Message::Seeded(s) => { app.status = s; Task::none() }
-        Message::Tab(t) => { app.tab = t; Task::none() }
-        Message::AiProvider(p) => { app.ai_provider = p; Task::none() }
-        Message::TtsProvider(p) => { app.tts_provider = p; Task::none() }
+        Message::ListJobs => {
+            let path = DB_PATH.to_string();
+            Task::perform(async move {
+                let db = Db::open(&path)?;
+                let jobs = db.list_jobs()?;
+                Ok(jobs)
+            }, |r| Message::JobsLoaded(r))
+        }
+        Message::JobsLoaded(r) => match r {
+            Ok(jobs) => { app.jobs = jobs; Task::none() }
+            Err(e) => { app.status = format!("Lỗi tải job: {}", e); Task::none() }
+        }
+        Message::RunJob(id) => {
+            let path = DB_PATH.to_string();
+            let tts = app.tts_provider.clone();
+            app.status = format!("Đang chạy job #{}…", id);
+            Task::perform(async move {
+                let db = Db::open(&path)?;
+                let jobs = db.list_jobs()?;
+                let job = jobs.into_iter().find(|j| j.id == Some(id)).ok_or("job không tồn tại")?;
+                let mut worker = Worker::new(db)?;
+                worker.set_tts_provider(&tts)?;
+                worker.run_job(&job).await?;
+                Ok::<_, String>(format!("Job #{} hoàn thành", id))
+            }, |r| Message::JobFinished(r))
+        }
+        Message::JobFinished(r) => match r {
+            Ok(s) => { app.status = s; Task::perform(async { () }, |_| Message::ListJobs) }
+            Err(e) => { app.status = format!("Lỗi: {}", e); Task::none() }
+        }
         Message::MineTopic(idx, n) => {
-            let app_topics = app.topics.clone();
+            let topics = app.topics.clone();
             let provider = app.ai_provider.clone();
             Task::perform(async move {
-                let topic = app_topics.into_iter().nth(idx).ok_or("topic không tồn tại")?;
+                let topic = topics.into_iter().nth(idx).ok_or("topic không tồn tại")?;
                 let db = Db::open(DB_PATH)?;
                 let mut ai = AiManager::new();
                 ai.set_active(&provider)?;
                 let miner = Miner::new(db, ai);
-                let inserted = miner.mine_topic(topic.id.unwrap_or(0), &topic.mode, &topic.hook_vi, n).await?;
-                Ok(format!("Đã thêm {} câu (provider: {})", inserted, provider))
+                let n = miner.mine_topic(topic.id.unwrap_or(0), &topic.mode, &topic.hook_vi, n).await?;
+                Ok(format!("Đã thêm {} câu", n))
             }, |r| Message::MiningDone(r))
         }
         Message::MiningDone(r) => match r {
             Ok(s) => { app.mining_info = s.clone(); app.status = s; Task::none() }
             Err(e) => { app.status = format!("Lỗi khai thác: {}", e); Task::none() }
         }
-        Message::NewJob(idx, n) => {
-            let app_topics = app.topics.clone();
-            Task::perform(async move {
-                let topic = app_topics.into_iter().nth(idx).ok_or("topic không tồn tại")?;
-                let db = Db::open(DB_PATH)?;
-                let phrases = Picker::select(&db, topic.id.unwrap_or(0), n, None)?;
-                let hook = topic.hook_vi.clone();
-                let script = realish::selector::picker::Picker::build_script(&hook, &phrases, "mascot_default", "two_column");
-                let script_json = serde_json::to_string(&script).map_err(|e| e.to_string())?;
-                let ids: Vec<i64> = phrases.iter().filter_map(|p| p.id).collect();
-                let mut job = realish::common::models::VideoJob {
-                    id: None, topic_id: topic.id.unwrap_or(0), phrase_ids: ids,
-                    persona_key: "mascot_default".into(), template_key: "two_column".into(),
-                    status: "queued".into(), script_json: Some(script_json),
-                    audio_path: None, video_path: None, error_msg: None,
-                    created_at: None, published_at: None,
-                };
-                let id = db.create_video_job(&job)?;
-                Ok::<_, String>(id)
-            }, |r| Message::JobCreated(r))
-        }
-        Message::JobCreated(r) => match r {
-            Ok(id) => { app.status = format!("Đã tạo công việc #{}", id); app.job_message.clear(); Task::perform(async move { Ok::<_, String>(id) }, |id| Message::ListJobs) }
-            Err(e) => { app.status = format!("Lỗi tạo công việc: {}", e); Task::none() }
-        }
-        Message::RunJob(job_id) => {
-            let db_path = DB_PATH.to_string();
-            let tts_provider = app.tts_provider.clone();
-            Task::perform(async move {
-                let db = Db::open(&db_path)?;
-                let jobs = db.list_jobs()?;
-                let job = jobs.into_iter().find(|j| j.id == Some(job_id)).ok_or("job không tồn tại")?;
-                let mut worker = Worker::new(db)?;
-                worker.set_tts_provider(&tts_provider)?;
-                worker.run_job(&job).await?;
-                Ok::<_, String>(format!("Công việc #{} xong", job_id))
-            }, |r| Message::JobFinished(r))
-        }
-        Message::JobUpdate(s) => { app.job_message = s; Task::none() }
-        Message::JobFinished(r) => match r {
-            Ok(s) => { app.status = s; app.job_message.clear(); Task::none() }
-            Err(e) => { app.status = format!("Lỗi chạy công việc: {}", e); Task::none() }
-        }
-        Message::ListJobs => {
-            let db_path = DB_PATH.to_string();
-            Task::perform(async move {
-                let db = Db::open(&db_path)?;
-                let jobs = db.list_jobs()?;
-                Ok::<_, String>(jobs)
-            }, |r| Message::JobsLoaded(r))
-        }
-        Message::JobsLoaded(r) => match r {
-            Ok(jobs) => { app.jobs = jobs; Task::none() }
-            Err(e) => { app.status = format!("Lỗi tải công việc: {}", e); Task::none() }
-        }
-        Message::ListPubs(job_id) => {
-            let db_path = DB_PATH.to_string();
-            Task::perform(async move {
-                let db = Db::open(&db_path)?;
-                let pubs: Vec<SocialPublication> = Vec::new(); // placeholder; loader below
-                let _ = (db, pubs, job_id);
-                Ok::<_, String>(Vec::new())
-            }, |r| Message::PubsLoaded(r))
-        }
-        Message::PubsLoaded(r) => match r {
-            Ok(_) => Task::none(),
-            Err(e) => { app.status = format!("Lỗi tải xuất bản: {}", e); Task::none() }
-        }
+        Message::TopTab(t) => { app.top_tab = t; Task::none() }
+        Message::SidePanel(p) => { app.side_panel = p; Task::none() }
+        Message::AiProvider(p) => { app.ai_provider = p; Task::none() }
+        Message::TtsProvider(p) => { app.tts_provider = p; Task::none() }
+        Message::ScrubberMoved(v) => { app.scrubber = v; Task::none() }
+        Message::ListPubs(_) | Message::PubsLoaded(_) => Task::none(),
     }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  VIEW
+// ═══════════════════════════════════════════════════════════════════════════
 
 fn view(app: &App) -> Element<'_, Message> {
-    let sidebar = container(
-        column![
-            text("REALISH").size(20).color(realish::ui::PURPLE),
-            text("Video Studio").size(10).color(realish::ui::MUTED),
-            Space::with_height(Length::Fixed(16.0)),
-        ]
-        .push(
-            column(
-                Tab::all().iter().map(|t| -> Element<Message> {
-                    button(t.label())
-                        .on_press(Message::Tab(*t))
-                        .width(Length::Fill)
-                        .style(if app.tab == *t { realish::ui::kraken_button_primary } else { realish::ui::kraken_button_secondary })
-                        .into()
-                })
-            ).spacing(6)
+    column![
+        view_topbar(app),
+        // main workspace: left icon-rail | center(preview + media) | right options
+        container(
+            row![
+                view_icon_rail(app),
+                view_left_pane(app),
+                view_right_pane(app),
+            ]
+            .spacing(0)
         )
-        .spacing(4)
-        .padding(16)
-    ).width(Length::Fixed(180.0)).style(realish::ui::kraken_sidebar);
+        .width(Length::Fill)
+        .height(Length::FillPortion(6))
+        .style(ui::style_bg),
+        view_timeline(app),
+    ]
+    .spacing(0)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
 
-    let header = row![
-        text(match app.tab { Tab::Dashboard=>"Tổng quan", Tab::Mining=>"Khai thác AI", Tab::Jobs=>"Công việc", Tab::Publish=>"Xuất bản", Tab::Settings=>"Cài đặt" }).size(20).color(realish::ui::TEXT),
-        Space::with_width(Length::Fill),
-        text(&app.status).size(12).color(realish::ui::MUTED),
-    ].spacing(10);
+// ─── Top bar ───────────────────────────────────────────────────────────────
 
-    let body = match app.tab {
-        Tab::Dashboard => view_dashboard(app),
-        Tab::Mining => view_mining(app),
-        Tab::Jobs => view_jobs(app),
-        Tab::Publish => view_publish(app),
-        Tab::Settings => view_settings(app),
-    };
+fn view_topbar(app: &App) -> Element<'_, Message> {
+    let logo = container(
+        row![
+            text("🎬").size(16),
+            text("  Realish").size(14).color(ui::TEXT),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center),
+    )
+    .padding([0, 20]);
 
-    let content = container(
-        column![header, Space::with_height(Length::Fixed(12.0)), body].spacing(8).padding(20)
-    ).width(Length::Fill).style(realish::ui::kraken_bg);
+    let tabs = row(
+        TopTab::all().iter().map(|t| -> Element<Message> {
+            let active = app.top_tab == *t;
+            button(text(t.label()).size(13))
+                .on_press(Message::TopTab(*t))
+                .padding([6, 18])
+                .style(if active { ui::btn_tab_active } else { ui::btn_tab_inactive })
+                .into()
+        })
+    )
+    .spacing(2);
+
+    let status_bar = container(
+        text(&app.status).size(11).color(ui::MUTED)
+    )
+    .padding([0, 16]);
 
     container(
-        row![sidebar, content].spacing(0)
-    ).width(Length::Fill).height(Length::Fill).style(realish::ui::kraken_bg).into()
+        row![
+            logo,
+            Space::with_width(Length::Fixed(24.0)),
+            tabs,
+            Space::with_width(Length::Fill),
+            status_bar,
+        ]
+        .align_y(Alignment::Center)
+        .spacing(0),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(40.0))
+    .style(ui::style_topbar)
+    .into()
 }
 
-fn view_dashboard(app: &App) -> Element<'_, Message> {
-    let mut col = column![
-        text("Trình điều khiển pipeline Realish").size(18),
-        text("Cơ sở dữ liệu: ").size(13),
-        button("Khởi tạo CSDL").on_press(Message::InitDb),
-        button("Seed chủ đề").on_press(Message::SeedTopics),
-        Space::with_height(Length::Fixed(12.0)),
-        text(format!("Chủ đề: {}", app.topics.len())),
-        text(format!("Công việc: {}", app.jobs.len())),
-    ].spacing(6);
-    if app.db_initialized { col = col.push(button("Tải công việc").on_press(Message::ListJobs)); }
-    container(col).padding(16).style(realish::ui::kraken_card).into()
-}
+// ─── Narrow icon rail (tool icons, like Corel's left strip) ────────────────
 
-fn view_mining(app: &App) -> Element<'_, Message> {
-    let mut col = column![
-        text("Khai thác mẫu câu bằng AI (miễn phí)").size(16),
-        text("Chủ đề:").size(12),
+fn view_icon_rail(app: &App) -> Element<'_, Message> {
+    let icons: &[(&str, SidePanel)] = &[
+        ("🎬", SidePanel::Project),
+        ("✦",  SidePanel::Transitions),
+        ("T",  SidePanel::Titles),
+        ("⬡",  SidePanel::Graphics),
+        ("FX", SidePanel::Fx),
+        ("↗",  SidePanel::Motion),
     ];
-    for (i, t) in app.topics.iter().enumerate() {
-        col = col.push(
-            row![
-                text(&t.name_vi).width(Length::FillPortion(2)),
-                text(format!("({})", t.mode)).size(11),
-                text_input("số câu", "6").width(Length::Fixed(60.0)),
-                button("Khai thác").on_press(Message::MineTopic(i, 6)),
-            ].spacing(6)
-        );
+
+    let buttons = column(
+        icons.iter().map(|(icon, panel)| -> Element<Message> {
+            let active = app.side_panel == *panel;
+            button(
+                container(text(*icon).size(14).color(if active { ui::TEXT } else { ui::MUTED }))
+                    .width(Length::Fixed(36.0))
+                    .height(Length::Fixed(36.0))
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
+            )
+            .on_press(Message::SidePanel(*panel))
+            .padding(0)
+            .style(if active { ui::btn_tab_active } else { ui::btn_icon })
+            .into()
+        })
+    )
+    .spacing(2)
+    .padding([8, 4]);
+
+    container(buttons)
+        .width(Length::Fixed(44.0))
+        .height(Length::Fill)
+        .style(ui::style_sidebar)
+        .into()
+}
+
+// ─── Left pane: preview player ─────────────────────────────────────────────
+
+fn view_left_pane(app: &App) -> Element<'_, Message> {
+    // ── video preview screen ──
+    let preview = container(
+        column![
+            Space::with_height(Length::Fill),
+            container(
+                text("▶  no clip selected").size(13).color(ui::DIM)
+            )
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .height(Length::Fixed(30.0)),
+            Space::with_height(Length::Fill),
+        ]
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::FillPortion(8))
+    .style(ui::style_preview);
+
+    // ── scrubber bar ──
+    let scrubber_text = text(format!(
+        "00:{:02}:{:05.2}",
+        (app.scrubber * 60.0) as u32,
+        (app.scrubber * 60.0).fract() * 60.0
+    ))
+    .size(10)
+    .color(ui::MUTED);
+
+    // ── playback controls ──
+    let controls = row![
+        Space::with_width(Length::Fixed(4.0)),
+        button(text("|◀").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(text("◀◀").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(text("▶").size(14)).padding([6,12]).style(ui::btn_play).on_press(Message::ScrubberMoved(0.0)),
+        button(text("▶▶").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        button(text("▶|").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        Space::with_width(Length::Fill),
+        scrubber_text,
+        Space::with_width(Length::Fixed(8.0)),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+
+    // ── action buttons row ──
+    let actions = row![
+        button(text("+ Khởi tạo DB").size(11))
+            .on_press(Message::InitDb)
+            .padding([4,10])
+            .style(ui::btn_secondary),
+        button(text("Seed Topics").size(11))
+            .on_press(Message::SeedTopics)
+            .padding([4,10])
+            .style(ui::btn_secondary),
+        button(text("Tải Jobs").size(11))
+            .on_press(Message::ListJobs)
+            .padding([4,10])
+            .style(ui::btn_secondary),
+    ]
+    .spacing(6)
+    .padding([6, 0]);
+
+    container(
+        column![
+            preview,
+            Space::with_height(Length::Fixed(4.0)),
+            container(
+                column![
+                    controls,
+                    horizontal_rule(1),
+                    actions,
+                ]
+                .spacing(2)
+            )
+            .padding([4, 6])
+            .style(ui::style_panel),
+        ]
+        .spacing(4),
+    )
+    .width(Length::FillPortion(4))
+    .height(Length::Fill)
+    .padding(6)
+    .style(ui::style_bg)
+    .into()
+}
+
+// ─── Right pane: media library / panel content ─────────────────────────────
+
+fn view_right_pane(app: &App) -> Element<'_, Message> {
+    let header = row![
+        text(app.side_panel.label()).size(13).color(ui::TEXT),
+        Space::with_width(Length::Fill),
+        button(text("+ Thêm").size(11))
+            .on_press(Message::SeedTopics)
+            .padding([3, 10])
+            .style(ui::btn_secondary),
+    ]
+    .align_y(Alignment::Center)
+    .padding([6, 10]);
+
+    let col_header = container(
+        row![
+            text("Tên").size(11).color(ui::MUTED).width(Length::FillPortion(3)),
+            text("Loại").size(11).color(ui::MUTED).width(Length::FillPortion(2)),
+            text("Thời lượng").size(11).color(ui::MUTED).width(Length::FillPortion(2)),
+            text("Trạng thái").size(11).color(ui::MUTED).width(Length::FillPortion(2)),
+        ]
+        .spacing(4)
+        .padding([4, 10]),
+    )
+    .style(ui::style_track);
+
+    let body: Element<_> = match app.top_tab {
+        TopTab::Edit => view_media_library(app),
+        TopTab::Capture => view_capture_panel(app),
+        TopTab::Share => view_share_panel(app),
+    };
+
+    container(
+        column![
+            header,
+            horizontal_rule(1),
+            col_header,
+            horizontal_rule(1),
+            scrollable(body).height(Length::Fill),
+        ]
+        .spacing(0),
+    )
+    .width(Length::FillPortion(5))
+    .height(Length::Fill)
+    .style(ui::style_media_panel)
+    .into()
+}
+
+fn view_media_library(app: &App) -> Element<'_, Message> {
+    if app.jobs.is_empty() {
+        return container(
+            column![
+                Space::with_height(Length::Fixed(24.0)),
+                text("Chưa có media — hãy khởi tạo DB và tải jobs").size(12).color(ui::DIM),
+            ]
+            .padding([0, 16]),
+        )
+        .into();
     }
-    col = col.push(text(&app.mining_info).size(12));
-    col = col.push(text("Provider AI: ").size(12));
-    let ai_list: Vec<String> = vec!["mock".to_string(), "ollama".to_string(), "huggingface".to_string()];
-    col = col.push(pick_list(ai_list, Some(&app.ai_provider), Message::AiProvider));
-    container(col).padding(16).style(realish::ui::kraken_card).into()
+
+    let rows = column(
+        app.jobs.iter().map(|job| -> Element<Message> {
+            let id = job.id.unwrap_or(0);
+            let status_color = match job.status.as_str() {
+                "done"   => ui::GREEN,
+                "failed" => ui::RED,
+                "running"=> ui::TEAL,
+                _        => ui::MUTED,
+            };
+            let type_icon = "🎬";
+            let duration = job.published_at.as_deref().unwrap_or("N/A");
+
+            container(
+                row![
+                    // thumbnail placeholder
+                    container(text(type_icon).size(16))
+                        .width(Length::Fixed(28.0))
+                        .height(Length::Fixed(20.0))
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center),
+                    text(format!("Job #{} · topic {}", id, job.topic_id))
+                        .size(12)
+                        .color(ui::TEXT)
+                        .width(Length::FillPortion(3)),
+                    text("Video").size(11).color(ui::MUTED).width(Length::FillPortion(2)),
+                    text(duration).size(11).color(ui::MUTED).width(Length::FillPortion(2)),
+                    text(&job.status).size(11).color(status_color).width(Length::FillPortion(1)),
+                    button(text("▶ Chạy").size(11))
+                        .on_press(Message::RunJob(id))
+                        .padding([3, 8])
+                        .style(ui::btn_run),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .padding([4, 10]),
+            )
+            .style(ui::style_track)
+            .into()
+        })
+    )
+    .spacing(1);
+
+    container(rows).padding([4, 0]).into()
 }
 
-fn view_jobs(app: &App) -> Element<'_, Message> {
-    let mut col = column![text("Công việc render & xuất bản").size(16)];
-    col = col.push(button("Làm mới danh sách").on_press(Message::ListJobs));
-    for job in &app.jobs {
-        let id = job.id.unwrap_or(0);
-        col = col.push(
-            row![
-                text(format!("#{}", id)).width(Length::Fixed(40.0)).color(realish::ui::MUTED),
-                text(&job.status).width(Length::Fixed(90.0)).color(match job.status.as_str() {
-                    "done" => realish::ui::GREEN,
-                    "failed" => realish::ui::RED,
-                    _ => realish::ui::MUTED,
-                }),
-                text(format!("topic={} persona={}", job.topic_id, job.persona_key)).size(11),
-                button("Chạy").on_press(Message::RunJob(id)),
-                button("Xuất bản").on_press(Message::ListPubs(id)),
-            ].spacing(6)
-        );
-        if let Some(e) = &job.error_msg {
-            col = col.push(text(format!("  lỗi: {}", e)).size(11));
-        }
-        if let Some(v) = &job.video_path { col = col.push(text(format!("  video: {}", v)).size(11)); }
-    }
-    col = col.push(text(&app.job_message).size(12));
-    container(col).padding(16).style(realish::ui::kraken_card).into()
+fn view_capture_panel(app: &App) -> Element<'_, Message> {
+    container(
+        column![
+            Space::with_height(Length::Fixed(16.0)),
+            text("Capture — chưa triển khai").size(13).color(ui::DIM),
+            Space::with_height(Length::Fixed(8.0)),
+            text("Kết nối thiết bị hoặc nhập file video để bắt đầu capture.").size(11).color(ui::MUTED),
+        ]
+        .padding([0, 16]),
+    )
+    .into()
 }
 
-fn view_publish(app: &App) -> Element<'_, Message> {
-    container(column![
-        text("Xuất bản đa kênh (YouTube → Facebook → X → Threads → Instagram)").size(16).color(realish::ui::TEXT),
-        text("Chọn công việc ở tab Công việc, sau đó bấm Xuất bản.").size(12).color(realish::ui::MUTED),
-        text("Cần cấu hình REALISH_*_TOKEN trong môi trường để thực sự gọi API.").size(11).color(realish::ui::MUTED),
-    ].spacing(6)).padding(16).style(realish::ui::kraken_card).into()
+fn view_share_panel(app: &App) -> Element<'_, Message> {
+    container(
+        column![
+            Space::with_height(Length::Fixed(16.0)),
+            text("Share / Xuất bản").size(13).color(ui::TEXT),
+            Space::with_height(Length::Fixed(8.0)),
+            text("Chọn job ở tab Edit, sau đó bấm Xuất bản.").size(11).color(ui::MUTED),
+            Space::with_height(Length::Fixed(4.0)),
+            text("Cần cấu hình REALISH_*_TOKEN trong môi trường.").size(10).color(ui::DIM),
+            Space::with_height(Length::Fixed(16.0)),
+            text("Provider AI:").size(11).color(ui::MUTED),
+            pick_list(
+                vec!["mock".to_string(), "ollama".to_string(), "huggingface".to_string()],
+                Some(&app.ai_provider),
+                Message::AiProvider,
+            ),
+            Space::with_height(Length::Fixed(8.0)),
+            text("Provider TTS:").size(11).color(ui::MUTED),
+            pick_list(
+                vec!["ffmpeg-tone".to_string(), "piper".to_string(), "espeak".to_string(), "mock".to_string()],
+                Some(&app.tts_provider),
+                Message::TtsProvider,
+            ),
+        ]
+        .spacing(6)
+        .padding([0, 16]),
+    )
+    .into()
 }
 
-fn view_settings(app: &App) -> Element<'_, Message> {
-    container(column![
-        text("Cài đặt").size(16).color(realish::ui::TEXT),
-        text("Provider TTS: ").size(12).color(realish::ui::MUTED),
-        pick_list(["ffmpeg-tone".to_string(), "piper".to_string(), "espeak".to_string(), "mock".to_string()], Some(&app.tts_provider), Message::TtsProvider),
-        text("Provider AI: ").size(12).color(realish::ui::MUTED),
-        pick_list(["mock".to_string(), "ollama".to_string(), "huggingface".to_string()], Some(&app.ai_provider), Message::AiProvider),
-        text("Biến môi trường miễn phí: REALISH_OLLAMA_BASE, REALISH_HF_MODEL, REALISH_PIPER_MODEL, REALISH_ESPEAK_VOICE").size(10).color(realish::ui::MUTED),
-    ].spacing(6)).padding(16).style(realish::ui::kraken_card).into()
+// ─── Timeline ──────────────────────────────────────────────────────────────
+
+fn view_timeline(app: &App) -> Element<'_, Message> {
+    let toolbar = row![
+        button(text("⟲").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(text("⟳").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        Space::with_width(Length::Fixed(8.0)),
+        button(text("✂").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        button(text("⬛").size(13)).padding([4,8]).style(ui::btn_icon).on_press(Message::ListJobs),
+        Space::with_width(Length::Fill),
+        text("00:00:00.00").size(11).color(ui::MUTED),
+        Space::with_width(Length::Fixed(8.0)),
+        text("–").size(11).color(ui::DIM),
+        Space::with_width(Length::Fixed(4.0)),
+        text("1×").size(11).color(ui::MUTED),
+        Space::with_width(Length::Fixed(8.0)),
+    ]
+    .spacing(2)
+    .align_y(Alignment::Center)
+    .padding([4, 6]);
+
+    // timecode ruler
+    let ruler = container(
+        row(
+            (0..=20).map(|i| -> Element<Message> {
+                let mins = i * 2;
+                text(format!("{:02}:{:02}", mins / 60, mins % 60))
+                    .size(9)
+                    .color(ui::DIM)
+                    .width(Length::FillPortion(1))
+                    .into()
+            })
+        )
+        .spacing(0)
+        .padding([2, 10]),
+    )
+    .height(Length::Fixed(18.0))
+    .style(ui::style_track);
+
+    // Build track rows
+    let track_defs: &[(&str, Color, &str, bool)] = &[
+        ("🎬 Video",    ui::TEAL,   "Capture 53.wmv  ·············  Capture 12.wmv", true),
+        ("📹 Overlay",  ui::TEAL,   "gooseGOPRO_15.MP4", true),
+        ("T  Titles",   ui::ORANGE, "",  false),
+        ("🟣 Clip",     ui::PURPLE, "Freeze frame.mp4", true),
+        ("🎵 Audio",    ui::BLUE,   "City Streets.aav", true),
+    ];
+
+    let tracks = column(
+        track_defs.iter().map(|(label, color, content, has_clip)| -> Element<Message> {
+            let clip: Element<Message> = if *has_clip && !content.is_empty() {
+                container(
+                    text(*content).size(11).color(ui::TEXT),
+                )
+                .width(Length::FillPortion(9))
+                .height(Length::Fixed(28.0))
+                .padding([5, 10])
+                .style(move |_theme: &Theme| -> container::Style {
+                    container::Style {
+                        background: Some(iced::Background::Color(*color)),
+                        border: iced::Border {
+                            color: iced::Color::from_rgba(1.0, 1.0, 1.0, 0.15),
+                            width: 1.0,
+                            radius: iced::border::Radius::new(3.0),
+                        },
+                        text_color: Some(iced::Color::BLACK),
+                        ..Default::default()
+                    }
+                })
+                .into()
+            } else {
+                Space::with_width(Length::FillPortion(9)).into()
+            };
+
+            container(
+                row![
+                    // track label
+                    container(
+                        text(*label).size(11).color(ui::MUTED)
+                    )
+                    .width(Length::Fixed(110.0))
+                    .height(Length::Fill)
+                    .padding([6, 8])
+                    .align_y(Alignment::Center),
+                    // divider
+                    vertical_rule(1),
+                    // clip area
+                    clip,
+                ]
+                .spacing(0)
+                .align_y(Alignment::Center),
+            )
+            .height(Length::Fixed(36.0))
+            .width(Length::Fill)
+            .style(ui::style_track)
+            .into()
+        })
+    )
+    .spacing(1);
+
+    container(
+        column![
+            toolbar,
+            horizontal_rule(1),
+            ruler,
+            scrollable(tracks).height(Length::Fill),
+        ]
+        .spacing(0),
+    )
+    .width(Length::Fill)
+    .height(Length::FillPortion(4))
+    .style(ui::style_timeline)
+    .into()
 }
+
+// ─── Main ──────────────────────────────────────────────────────────────────
 
 fn main() -> iced::Result {
-    iced::application("Realish", update, view)
+    iced::application("Realish Studio", update, view)
         .theme(|_| Theme::Dark)
+        .window_size((1280.0, 780.0))
         .run()
 }
