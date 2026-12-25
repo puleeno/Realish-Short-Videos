@@ -135,6 +135,9 @@ impl TtsManager {
             let v = voice.clone();
             if EspeakTts::available() { providers.insert("espeak".to_string(), Box::new(EspeakTts::new(&v))); }
         }
+        if EspeakTts::available() {
+            providers.insert("espeak-vi".to_string(), Box::new(EspeakTts::new("vi")));
+        }
         providers.insert("ffmpeg-tone".to_string(), Box::new(FfmpegToneTts));
         let active = "ffmpeg-tone".to_string(); // always available offline
         let fallback = Box::new(FfmpegToneTts);

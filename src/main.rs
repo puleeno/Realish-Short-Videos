@@ -562,7 +562,7 @@ fn view_share_panel(app: &App) -> Element<'_, Message> {
             Space::with_height(Length::Fixed(8.0)),
             text("Provider TTS:").size(11).color(ui::MUTED),
             pick_list(
-                vec!["ffmpeg-tone".to_string(), "piper".to_string(), "espeak".to_string()],
+                vec!["ffmpeg-tone".to_string(), "piper".to_string(), "espeak".to_string(), "espeak-vi".to_string()],
                 Some(&app.tts_provider),
                 Message::TtsProvider,
             ),

@@ -150,6 +150,14 @@ impl VideoRenderer {
         cur = format!("r{}b", i);
         row_y += 118.0;
     }
+    // cinematic polish learned from OpenCut's effects system: subtle vignette
+    // plus fade in/out so the Short does not cut abruptly.
+    let fade_out_start = (timeline.total_dur - 0.8).max(0.0);
+    f.push(format!(
+        "[{}]vignette=PI/4,fade=t=in:st=0:d=0.8,fade=t=out:st={:.2}:d=0.8[polished]",
+        cur, fade_out_start
+    ));
+    cur = "polished".to_string();
     // expose final video as [v] and a dummy dump output
     f.push(format!("[{}]split=2[v][dump]; [dump]nullsink", cur));
     Ok(f.join(";"))

@@ -1,5 +1,5 @@
 use iced::widget::{button, container, svg};
-use iced::{Color, Length, Theme, border::Radius};
+use iced::{Color, Length, Shadow, Theme, Vector, border::Radius};
 
 // ─── Color palette (dark video-editor theme) ───────────────────────────────
 pub const BG: Color          = Color::from_rgb(0.133, 0.141, 0.161); // #222439 deep slate
@@ -59,6 +59,7 @@ pub fn style_panel(_theme: &Theme) -> container::Style {
         background: Some(iced::Background::Color(PANEL)),
         border: iced::Border { color: BORDER, width: 1.0, radius: Radius::new(4.0) },
         text_color: Some(TEXT),
+        shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.35), offset: Vector::new(0.0, 2.0), blur_radius: 8.0 },
         ..Default::default()
     }
 }
@@ -68,6 +69,7 @@ pub fn style_card(_theme: &Theme) -> container::Style {
         background: Some(iced::Background::Color(CARD)),
         border: iced::Border { color: BORDER, width: 1.0, radius: Radius::new(6.0) },
         text_color: Some(TEXT),
+        shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.25), offset: Vector::new(0.0, 1.0), blur_radius: 6.0 },
         ..Default::default()
     }
 }
@@ -109,6 +111,7 @@ pub fn style_preview_mobile(_theme: &Theme) -> container::Style {
             radius: Radius::new(14.0),
         },
         text_color: Some(TEXT),
+        shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.45), offset: Vector::new(0.0, 4.0), blur_radius: 16.0 },
         ..Default::default()
     }
 }
@@ -131,17 +134,25 @@ pub fn style_media_panel(_theme: &Theme) -> container::Style {
         background: Some(iced::Background::Color(PANEL)),
         border: iced::Border { color: BORDER, width: 1.0, radius: Radius::new(0.0) },
         text_color: Some(TEXT),
+        shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.20), offset: Vector::new(0.0, 1.0), blur_radius: 4.0 },
         ..Default::default()
     }
 }
 
 // ─── Button styles ─────────────────────────────────────────────────────────
 
-pub fn btn_tab_active(_theme: &Theme, _status: button::Status) -> button::Style {
+pub fn btn_tab_active(_theme: &Theme, status: button::Status) -> button::Style {
+    let bg = match status {
+        button::Status::Hovered => Color::from_rgb(0.220, 0.562, 0.937),
+        button::Status::Pressed => Color::from_rgb(0.120, 0.420, 0.820),
+        button::Status::Disabled => Color::from_rgb(0.120, 0.300, 0.560),
+        _ => ACTIVE_TAB,
+    };
     button::Style {
-        background: Some(iced::Background::Color(ACTIVE_TAB)),
+        background: Some(iced::Background::Color(bg)),
         text_color: Color::WHITE,
-        border: iced::Border { color: ACTIVE_TAB, width: 0.0, radius: Radius::new(4.0) },
+        border: iced::Border { color: bg, width: 0.0, radius: Radius::new(4.0) },
+        shadow: Shadow { color: Color::from_rgba(0.161, 0.502, 0.886, 0.40), offset: Vector::new(0.0, 2.0), blur_radius: 6.0 },
         ..Default::default()
     }
 }
@@ -149,11 +160,17 @@ pub fn btn_tab_active(_theme: &Theme, _status: button::Status) -> button::Style 
 pub fn btn_tab_inactive(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.200, 0.212, 0.247),
+        button::Status::Pressed => Color::from_rgb(0.161, 0.502, 0.886),
+        button::Status::Disabled => Color::TRANSPARENT,
         _ => Color::TRANSPARENT,
+    };
+    let text_color = match status {
+        button::Status::Disabled => DIM,
+        _ => MUTED,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
-        text_color: MUTED,
+        text_color,
         border: iced::Border { color: Color::TRANSPARENT, width: 0.0, radius: Radius::new(4.0) },
         ..Default::default()
     }
@@ -163,12 +180,14 @@ pub fn btn_primary(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.549, 0.329, 0.937),
         button::Status::Pressed => Color::from_rgb(0.400, 0.180, 0.780),
+        button::Status::Disabled => Color::from_rgb(0.300, 0.150, 0.560),
         _ => PURPLE,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
         text_color: Color::WHITE,
-        border: iced::Border { color: PURPLE, width: 0.0, radius: Radius::new(5.0) },
+        border: iced::Border { color: bg, width: 0.0, radius: Radius::new(5.0) },
+        shadow: Shadow { color: Color::from_rgba(0.482, 0.247, 0.894, 0.35), offset: Vector::new(0.0, 2.0), blur_radius: 6.0 },
         ..Default::default()
     }
 }
@@ -176,11 +195,17 @@ pub fn btn_primary(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn btn_secondary(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.200, 0.212, 0.247),
+        button::Status::Pressed => Color::from_rgb(0.161, 0.502, 0.886),
+        button::Status::Disabled => Color::from_rgb(0.120, 0.125, 0.145),
         _ => CARD,
+    };
+    let text_color = match status {
+        button::Status::Disabled => DIM,
+        _ => TEXT,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
-        text_color: TEXT,
+        text_color,
         border: iced::Border { color: BORDER_LIGHT, width: 1.0, radius: Radius::new(5.0) },
         ..Default::default()
     }
@@ -190,11 +215,16 @@ pub fn btn_icon(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.200, 0.212, 0.247),
         button::Status::Pressed => Color::from_rgb(0.161, 0.502, 0.886),
+        button::Status::Disabled => Color::TRANSPARENT,
         _ => Color::TRANSPARENT,
+    };
+    let text_color = match status {
+        button::Status::Disabled => DIM,
+        _ => MUTED,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
-        text_color: MUTED,
+        text_color,
         border: iced::Border { color: Color::TRANSPARENT, width: 0.0, radius: Radius::new(4.0) },
         ..Default::default()
     }
@@ -203,12 +233,15 @@ pub fn btn_icon(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn btn_play(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.200, 0.600, 0.900),
+        button::Status::Pressed => Color::from_rgb(0.100, 0.400, 0.760),
+        button::Status::Disabled => Color::from_rgb(0.100, 0.300, 0.560),
         _ => BLUE,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
         text_color: Color::WHITE,
-        border: iced::Border { color: BLUE, width: 0.0, radius: Radius::new(14.0) },
+        border: iced::Border { color: bg, width: 0.0, radius: Radius::new(14.0) },
+        shadow: Shadow { color: Color::from_rgba(0.161, 0.502, 0.886, 0.35), offset: Vector::new(0.0, 2.0), blur_radius: 8.0 },
         ..Default::default()
     }
 }
@@ -216,12 +249,14 @@ pub fn btn_play(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn btn_run(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.0, 0.820, 0.620),
+        button::Status::Pressed => Color::from_rgb(0.0, 0.620, 0.460),
+        button::Status::Disabled => Color::from_rgb(0.0, 0.450, 0.330),
         _ => GREEN,
     };
     button::Style {
         background: Some(iced::Background::Color(bg)),
         text_color: Color::BLACK,
-        border: iced::Border { color: GREEN, width: 0.0, radius: Radius::new(5.0) },
+        border: iced::Border { color: bg, width: 0.0, radius: Radius::new(5.0) },
         ..Default::default()
     }
 }
