@@ -314,33 +314,46 @@ fn view_icon_rail(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-// ─── Left pane: preview player ─────────────────────────────────────────────
+// ─── Left pane: preview player (9:16 mobile ratio) ────────────────────────
+//
+// Reels/Shorts are 9:16.  We fix the preview width at PREVIEW_W px and
+// derive the height so the ratio is exact, then center it inside the pane.
+// A thin rounded "bezel" border mimics a phone screen.
+
+const PREVIEW_W: f32 = 216.0;                          // phone width in px
+const PREVIEW_H: f32 = PREVIEW_W * 16.0 / 9.0;        // = 384.0 px  (9:16)
 
 fn view_left_pane(app: &App) -> Element<'_, Message> {
-    // ── video preview screen ──
-    let preview = container(
-        column![
-            Space::with_height(Length::Fill),
-            container(
-                text("▶  no clip selected").size(13).color(ui::DIM)
-            )
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center)
-            .width(Length::Fill)
-            .height(Length::Fixed(30.0)),
-            Space::with_height(Length::Fill),
-        ]
-        .align_x(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .height(Length::FillPortion(8))
-    .style(ui::style_preview);
+    // ── 9:16 phone-shaped preview screen ──
+    let screen_content = column![
+        Space::with_height(Length::Fill),
+        // ratio badge
+        container(
+            text("9 : 16").size(10).color(ui::DIM)
+        )
+        .padding([3, 8])
+        .style(ui::style_ratio_badge),
+        Space::with_height(Length::Fixed(8.0)),
+        // placeholder icon + label
+        text("📱").size(32),
+        Space::with_height(Length::Fixed(6.0)),
+        text("no clip selected").size(11).color(ui::DIM),
+        Space::with_height(Length::Fill),
+    ]
+    .align_x(Alignment::Center)
+    .width(Length::Fill);
 
-    // ── scrubber bar ──
+    let preview = container(screen_content)
+        .width(Length::Fixed(PREVIEW_W))
+        .height(Length::Fixed(PREVIEW_H))
+        .style(ui::style_preview_mobile);
+
+    // ── scrubber timecode ──
+    let tc_secs = app.scrubber * 90.0; // pretend clip is 90 s
     let scrubber_text = text(format!(
-        "00:{:02}:{:05.2}",
-        (app.scrubber * 60.0) as u32,
-        (app.scrubber * 60.0).fract() * 60.0
+        "00:{:02}:{:04.1}",
+        tc_secs as u32 / 60,
+        tc_secs % 60.0,
     ))
     .size(10)
     .color(ui::MUTED);
@@ -348,56 +361,65 @@ fn view_left_pane(app: &App) -> Element<'_, Message> {
     // ── playback controls ──
     let controls = row![
         Space::with_width(Length::Fixed(4.0)),
-        button(text("|◀").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
-        button(text("◀◀").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(text("|◀").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
+        button(text("◀◀").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(0.0)),
         button(text("▶").size(14)).padding([6,12]).style(ui::btn_play).on_press(Message::ScrubberMoved(0.0)),
-        button(text("▶▶").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
-        button(text("▶|").size(12)).padding([4,8]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        button(text("▶▶").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
+        button(text("▶|").size(12)).padding([4,7]).style(ui::btn_icon).on_press(Message::ScrubberMoved(1.0)),
         Space::with_width(Length::Fill),
         scrubber_text,
-        Space::with_width(Length::Fixed(8.0)),
+        Space::with_width(Length::Fixed(6.0)),
     ]
-    .spacing(4)
+    .spacing(3)
     .align_y(Alignment::Center);
 
-    // ── action buttons row ──
+    // ── quick-action buttons ──
     let actions = row![
-        button(text("+ Khởi tạo DB").size(11))
+        button(text("+ DB").size(11))
             .on_press(Message::InitDb)
-            .padding([4,10])
+            .padding([4,8])
             .style(ui::btn_secondary),
-        button(text("Seed Topics").size(11))
+        button(text("Seed").size(11))
             .on_press(Message::SeedTopics)
-            .padding([4,10])
+            .padding([4,8])
             .style(ui::btn_secondary),
-        button(text("Tải Jobs").size(11))
+        button(text("Jobs").size(11))
             .on_press(Message::ListJobs)
-            .padding([4,10])
+            .padding([4,8])
             .style(ui::btn_secondary),
     ]
     .spacing(6)
-    .padding([6, 0]);
+    .padding([4, 0]);
+
+    // Centre the preview box horizontally
+    let preview_row = row![
+        Space::with_width(Length::Fill),
+        preview,
+        Space::with_width(Length::Fill),
+    ]
+    .align_y(Alignment::Center);
 
     container(
         column![
-            preview,
-            Space::with_height(Length::Fixed(4.0)),
+            Space::with_height(Length::Fill),
+            preview_row,
+            Space::with_height(Length::Fixed(8.0)),
             container(
                 column![
                     controls,
                     horizontal_rule(1),
                     actions,
                 ]
-                .spacing(2)
+                .spacing(2),
             )
             .padding([4, 6])
             .style(ui::style_panel),
         ]
-        .spacing(4),
+        .spacing(0),
     )
-    .width(Length::FillPortion(4))
+    .width(Length::FillPortion(3))
     .height(Length::Fill)
-    .padding(6)
+    .padding(8)
     .style(ui::style_bg)
     .into()
 }

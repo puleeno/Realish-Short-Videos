@@ -99,6 +99,33 @@ pub fn style_preview(_theme: &Theme) -> container::Style {
     }
 }
 
+pub fn style_preview_mobile(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(iced::Background::Color(Color::BLACK)),
+        border: iced::Border {
+            // subtle bright border to look like a phone bezel
+            color: Color::from_rgb(0.28, 0.30, 0.36),
+            width: 3.0,
+            radius: Radius::new(14.0),
+        },
+        text_color: Some(TEXT),
+        ..Default::default()
+    }
+}
+
+pub fn style_ratio_badge(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(iced::Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.07))),
+        border: iced::Border {
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.12),
+            width: 1.0,
+            radius: Radius::new(4.0),
+        },
+        text_color: Some(DIM),
+        ..Default::default()
+    }
+}
+
 pub fn style_media_panel(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(PANEL)),
