@@ -265,3 +265,70 @@ impl NewPhrasePair {
         }
     }
 }
+
+/// OpenAI-compatible Chat Completions provider (supports OpenAI, OpenRouter,
+/// GLM, DeepSeek, Groq, Together, and local Ollama `/v1` — matching FreeBuff's provider pattern).
+#[derive(Debug, Clone)]
+pub struct OpenAiCompatibleProvider {
+    base_url: String,
+    api_key: Option<String>,
+    model: String,
+    client: reqwest::blocking::Client,
+}
+
+impl OpenAiCompatibleProvider {
+    pub fn new(base_url: &str, api_key: Option<String>, model: &str) -> Self {
+        Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            api_key,
+            model: model.to_string(),
+            client: reqwest::blocking::Client::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl AiProvider for OpenAiCompatibleProvider {
+    async fn generate(&self, prompt: &str) -> Result<String, String> {
+        let url = format!("{}/chat/completions", self.base_url);
+        let api_key = self.api_key.clone();
+        let model = self.model.clone();
+        let prompt = prompt.to_string();
+        let client = self.client.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let body = serde_json::json!({
+                "model": model,
+                "messages": [
+                    { "role": "user", "content": prompt }
+                ],
+                "temperature": 0.4
+            });
+            let mut req = client.post(&url).json(&body);
+            if let Some(key) = &api_key {
+                if !key.is_empty() {
+                    req = req.bearer_auth(key);
+                }
+            }
+            let resp = req.send().map_err(|e| e.to_string())?;
+            let status = resp.status();
+            let json: serde_json::Value = resp.json().map_err(|e| e.to_string())?;
+            if !status.is_success() {
+                return Err(format!("HTTP {}: {}", status, json));
+            }
+            json.get("choices")
+                .and_then(|c| c.get(0))
+                .and_then(|c| c.get("message"))
+                .and_then(|m| m.get("content"))
+                .and_then(|t| t.as_str())
+                .map(|s| s.to_string())
+                .ok_or_else(|| format!("Unexpected OpenAI-compatible response: {}", json))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    fn name(&self) -> &'static str {
+        "openai_compatible"
+    }
+}
