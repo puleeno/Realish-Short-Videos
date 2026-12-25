@@ -613,16 +613,16 @@ fn view_timeline(app: &App) -> Element<'_, Message> {
     .style(ui::style_track);
 
     // Build track rows
-    let track_defs: &[(&str, Color, &str, bool)] = &[
-        ("🎬 Video",    ui::TEAL,   "Capture 53.wmv  ·············  Capture 12.wmv", true),
-        ("📹 Overlay",  ui::TEAL,   "gooseGOPRO_15.MP4", true),
-        ("T  Titles",   ui::ORANGE, "",  false),
-        ("🟣 Clip",     ui::PURPLE, "Freeze frame.mp4", true),
-        ("🎵 Audio",    ui::BLUE,   "City Streets.aav", true),
+    let track_defs: &[(&[u8], &str, Color, &str, bool)] = &[
+        (include_bytes!("../assets/icons/track-video.svg"),   "Video",   ui::TEAL,   "Capture 53.wmv  ·············  Capture 12.wmv", true),
+        (include_bytes!("../assets/icons/track-overlay.svg"), "Overlay", ui::TEAL,   "gooseGOPRO_15.MP4", true),
+        (include_bytes!("../assets/icons/titles.svg"),        "Titles",  ui::ORANGE, "",  false),
+        (include_bytes!("../assets/icons/track-clip.svg"),    "Clip",    ui::PURPLE, "Freeze frame.mp4", true),
+        (include_bytes!("../assets/icons/track-audio.svg"),   "Audio",   ui::BLUE,   "City Streets.aav", true),
     ];
 
     let tracks = column(
-        track_defs.iter().map(|(label, color, content, has_clip)| -> Element<Message> {
+        track_defs.iter().map(|(icon_bytes, label, color, content, has_clip)| -> Element<Message> {
             let clip: Element<Message> = if *has_clip && !content.is_empty() {
                 container(
                     text(*content).size(11).color(ui::TEXT),
@@ -651,7 +651,12 @@ fn view_timeline(app: &App) -> Element<'_, Message> {
                 row![
                     // track label
                     container(
-                        text(*label).size(11).color(ui::MUTED)
+                        row![
+                            ui::svg_icon(icon_bytes, 13.0, *color),
+                            text(*label).size(11).color(ui::MUTED),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center)
                     )
                     .width(Length::Fixed(110.0))
                     .height(Length::Fill)
